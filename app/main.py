@@ -18,25 +18,51 @@ from app import __version__
 from app.api.routes import health, signals
 from app.core.config import Settings, get_settings
 from app.core.events import EventBroker
+from app.core.http import SafeHttpClient
 from app.core.logging import configure_logging
 from app.database.session import Database
+from app.services.pipeline import ContinuousPipeline
+from app.services.scheduler import PipelineScheduler
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Own the lifetime of every long-lived resource (currently the DB pool)."""
+    """Own the database, HTTP transport and continuous pipeline task."""
     settings: Settings = app.state.settings
     configure_logging(settings)
     app.state.db = Database(settings)
-    logger.info(
-        "application_started",
-        extra={"environment": settings.environment, "version": __version__},
-    )
+    app.state.scheduler = None
+    http_client: SafeHttpClient | None = None
+    scheduler: PipelineScheduler | None = None
     try:
+        if settings.scheduler_enabled:
+            http_client = SafeHttpClient(settings)
+            pipeline = ContinuousPipeline(
+                app.state.db,
+                http_client,
+                settings,
+                app.state.events,
+            )
+            scheduler = PipelineScheduler(pipeline, settings)
+            app.state.pipeline = pipeline
+            app.state.scheduler = scheduler
+            scheduler.start()
+        logger.info(
+            "application_started",
+            extra={
+                "environment": settings.environment,
+                "version": __version__,
+                "scheduler_enabled": settings.scheduler_enabled,
+            },
+        )
         yield
     finally:
+        if scheduler is not None:
+            await scheduler.stop()
+        if http_client is not None:
+            await http_client.aclose()
         await app.state.db.dispose()
         logger.info("application_stopped")
 

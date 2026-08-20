@@ -7,6 +7,7 @@ so testing it anywhere else would test something other than what ships.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -127,6 +128,22 @@ async def test_pending_items_are_normalized(
     stored = (await session.execute(select(NormalizedItem))).scalar_one()
     assert stored.title_fingerprint == "headline 1"
     assert stored.url_hash is not None
+
+
+async def test_normalization_report_is_safe_when_info_logging_is_enabled(
+    service: IngestionService,
+    source: Source,
+) -> None:
+    await service.store([make_raw_item(source, external_id="logged")])
+    logger = logging.getLogger("app.services.ingestion")
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)
+    try:
+        report = await service.normalize_pending(limit=10)
+    finally:
+        logger.setLevel(previous_level)
+
+    assert report.created == 1
 
 
 async def test_normalized_items_leave_the_queue(

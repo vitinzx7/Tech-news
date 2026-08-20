@@ -62,15 +62,12 @@ async def test_an_unexpected_exception_is_not_swallowed() -> None:
         await _run(operation)
 
 
-async def test_a_rate_limit_hint_is_never_undercut(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Jitter must sit above the server's window, not inside it.
-
-    Full jitter over the hint would sleep a uniform fraction of it and land
-    back inside the closed window on almost every retry -- against GitHub's
-    60-requests-per-hour quota, that is the difference between backing off and
-    hammering.
-    """
+async def test_a_rate_limit_is_returned_to_the_scheduler_without_retrying(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduler persists Retry-After; a sleeping worker cannot do that."""
     delays: list[float] = []
+    calls = 0
 
     async def fake_sleep(seconds: float) -> None:
         delays.append(seconds)
@@ -78,32 +75,15 @@ async def test_a_rate_limit_hint_is_never_undercut(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("app.core.retry.asyncio.sleep", fake_sleep)
 
     async def operation() -> str:
+        nonlocal calls
+        calls += 1
         raise RateLimitedError("slow down", retry_after=2.0)
 
     with pytest.raises(RateLimitedError):
         await _run(operation, attempts=6, base_delay=0.5, max_delay=10.0)
 
-    assert len(delays) == 5
-    assert all(delay >= 2.0 for delay in delays)
-    assert all(delay <= 2.5 for delay in delays)
-
-
-async def test_the_delay_never_exceeds_the_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A hostile Retry-After must not park the collector for hours."""
-    delays: list[float] = []
-
-    async def fake_sleep(seconds: float) -> None:
-        delays.append(seconds)
-
-    monkeypatch.setattr("app.core.retry.asyncio.sleep", fake_sleep)
-
-    async def operation() -> str:
-        raise RateLimitedError("slow down", retry_after=9999.0)
-
-    with pytest.raises(RateLimitedError):
-        await _run(operation, attempts=2, max_delay=0.5)
-
-    assert delays == [0.5]
+    assert calls == 1
+    assert delays == []
 
 
 async def test_plain_backoff_uses_full_jitter(monkeypatch: pytest.MonkeyPatch) -> None:

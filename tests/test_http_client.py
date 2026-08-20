@@ -120,6 +120,15 @@ async def test_rate_limit_carries_the_servers_own_hint(collector_settings: Setti
     assert caught.value.retry_after == 42.0
 
 
+async def test_hostile_rate_limit_hint_is_capped(collector_settings: Settings) -> None:
+    response = httpx.Response(429, headers={"Retry-After": "9999"})
+    async with mock_client(collector_settings, _always(response)) as client:
+        with pytest.raises(RateLimitedError) as caught:
+            await client.get_bytes(PUBLIC)
+
+    assert caught.value.retry_after == 300.0
+
+
 async def test_an_exhausted_quota_reported_as_403_is_a_rate_limit(
     collector_settings: Settings,
 ) -> None:

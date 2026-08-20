@@ -34,19 +34,23 @@ async def with_retries[T](
     for attempt in range(1, attempts + 1):
         try:
             return await operation()
+        except RateLimitedError as exc:
+            # A quota window belongs to the source schedule, not this worker.
+            # Sleeping here can hit the collector deadline and make the next
+            # cycle retry before the server's window. The pipeline persists
+            # the hint and ends this source run immediately.
+            logger.warning(
+                "rate_limit_backoff_requested",
+                extra={"operation": description, "retry_after": exc.retry_after},
+            )
+            raise
         except TransientHttpError as exc:
             last_error = exc
             if attempt == attempts:
                 break
-            if isinstance(exc, RateLimitedError) and exc.retry_after is not None:
-                # The server named a window. Jitter goes *above* it: full
-                # jitter would sleep for a uniform fraction of the hint and
-                # land back inside the closed window almost every time.
-                delay = min(exc.retry_after + random.uniform(0, base_delay), max_delay)  # noqa: S311
-            else:
-                # Full jitter, so sources that failed together do not retry
-                # together. Not security-sensitive, so `random` is fine.
-                delay = random.uniform(0, min(base_delay * 2 ** (attempt - 1), max_delay))  # noqa: S311
+            # Full jitter, so sources that failed together do not retry
+            # together. Not security-sensitive, so `random` is fine.
+            delay = random.uniform(0, min(base_delay * 2 ** (attempt - 1), max_delay))  # noqa: S311
             logger.info(
                 "retrying_after_transient_failure",
                 extra={

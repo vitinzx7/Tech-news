@@ -75,16 +75,22 @@ def test_exception_is_rendered() -> None:
 
 
 def _settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, postgres_password=SecretStr("x"), **overrides)  # type: ignore[arg-type]
+    values = {"debug": False} | overrides
+    return Settings(_env_file=None, postgres_password=SecretStr("x"), **values)  # type: ignore[arg-type]
 
 
 @pytest.fixture(autouse=True)
 def _restore_root_logger() -> object:
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
+    library_levels = {
+        name: logging.getLogger(name).level for name in ("httpx", "httpcore")
+    }
     yield
     root.handlers[:] = handlers
     root.setLevel(level)
+    for name, library_level in library_levels.items():
+        logging.getLogger(name).setLevel(library_level)
 
 
 def test_configure_logging_is_idempotent() -> None:
@@ -114,3 +120,10 @@ def test_uvicorn_loggers_are_reparented() -> None:
 
     assert uvicorn_logger.handlers == []
     assert uvicorn_logger.propagate is True
+
+
+def test_outbound_http_access_logs_are_suppressed() -> None:
+    configure_logging(_settings(log_level="INFO"))
+
+    assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() == logging.WARNING

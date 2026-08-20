@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from sqlalchemy import func, or_, select, text
@@ -30,6 +30,26 @@ class ClusteringReport:
     stories_updated: int = 0
     topic_links_touched: int = 0
     candidate_sets_truncated: int = 0
+    created_story_ids: list[uuid.UUID] = field(default_factory=list)
+    updated_story_ids: list[uuid.UUID] = field(default_factory=list)
+
+    def __add__(self, other: ClusteringReport) -> ClusteringReport:
+        return ClusteringReport(
+            processed=self.processed + other.processed,
+            assigned=self.assigned + other.assigned,
+            stories_created=self.stories_created + other.stories_created,
+            stories_updated=self.stories_updated + other.stories_updated,
+            topic_links_touched=self.topic_links_touched + other.topic_links_touched,
+            candidate_sets_truncated=(
+                self.candidate_sets_truncated + other.candidate_sets_truncated
+            ),
+            created_story_ids=_unique_ids(
+                self.created_story_ids + other.created_story_ids
+            ),
+            updated_story_ids=_unique_ids(
+                self.updated_story_ids + other.updated_story_ids
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,10 +110,13 @@ class StoryClusteringService:
                 self._session.add(story)
                 await self._session.flush()
                 report.stories_created += 1
+                report.created_story_ids.append(story.id)
             else:
                 story = candidate.story
                 self._update_story(story, item, candidate.source_ids)
                 report.stories_updated += 1
+                if story.id not in report.updated_story_ids:
+                    report.updated_story_ids.append(story.id)
 
             item.story_id = story.id
             matches = classify_topics(item.title, item.content)
@@ -280,3 +303,7 @@ class StoryClusteringService:
         )
         await self._session.execute(statement)
         return len(values)
+
+
+def _unique_ids(values: list[uuid.UUID]) -> list[uuid.UUID]:
+    return list(dict.fromkeys(values))

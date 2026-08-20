@@ -94,6 +94,8 @@ async def test_same_event_from_different_sources_becomes_one_story(
 
     assert story is not None
     assert (report.assigned, report.stories_created, report.stories_updated) == (3, 1, 2)
+    assert report.created_story_ids == [story.id]
+    assert report.updated_story_ids == [story.id]
     assert (story.items_count, story.sources_count) == (3, 3)
     assert story.first_seen_at == NOW
     assert story.last_activity_at == NOW + timedelta(hours=2)
@@ -195,6 +197,8 @@ async def test_an_existing_story_accepts_a_later_item(
 
     assert second.story_id == story_id
     assert (report.stories_created, report.stories_updated) == (0, 1)
+    assert report.created_story_ids == []
+    assert report.updated_story_ids == [story_id]
 
 
 async def test_an_old_item_does_not_join_a_current_story(

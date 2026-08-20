@@ -14,7 +14,8 @@ PASSWORD = SecretStr("s3cret")
 
 def _settings(**overrides: object) -> Settings:
     """Build settings ignoring both ``.env`` and the ambient environment."""
-    return Settings(_env_file=None, postgres_password=PASSWORD, **overrides)  # type: ignore[arg-type]
+    values = {"debug": False} | overrides
+    return Settings(_env_file=None, postgres_password=PASSWORD, **values)  # type: ignore[arg-type]
 
 
 def test_defaults_are_usable_without_any_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,7 +33,7 @@ def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("POSTGRES_HOST", "db.internal")
     monkeypatch.setenv("POSTGRES_PORT", "6543")
 
-    settings = Settings(_env_file=None, postgres_password=PASSWORD)
+    settings = Settings(_env_file=None, postgres_password=PASSWORD, debug=False)
 
     assert settings.environment == "production"
     assert settings.is_production is True
@@ -82,6 +83,11 @@ def test_password_is_not_exposed_by_repr_or_dump() -> None:
     assert "s3cret" not in str(settings.model_dump())
 
 
+def test_blank_optional_github_token_is_treated_as_absent() -> None:
+    assert _settings(github_token="").github_token is None
+    assert _settings(github_token="   ").github_token is None
+
+
 def test_port_out_of_range_is_rejected() -> None:
     with pytest.raises(ValidationError):
         _settings(postgres_port=70000)
@@ -97,7 +103,19 @@ def test_sse_total_buffer_capacity_is_bounded() -> None:
         _settings(sse_max_subscribers=1000, sse_queue_size=1000)
 
 
-def test_get_settings_is_cached() -> None:
+def test_scheduler_work_is_bounded() -> None:
+    with pytest.raises(ValidationError):
+        _settings(scheduler_claim_limit=101)
+    with pytest.raises(ValidationError):
+        _settings(scheduler_source_concurrency=33)
+    with pytest.raises(ValidationError):
+        _settings(pipeline_max_batches_per_cycle=21)
+
+
+def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    # DEBUG is intentionally generic for `.env` ergonomics, but the host that
+    # runs this suite may use it for an unrelated non-boolean value.
+    monkeypatch.delenv("DEBUG", raising=False)
     get_settings.cache_clear()
     try:
         assert get_settings() is get_settings()

@@ -165,7 +165,9 @@ class IngestionService:
             "raw_items_normalized",
             extra={
                 "processed": report.processed,
-                "created": report.created,
+                # `created` is reserved by logging.LogRecord and raises a
+                # KeyError when INFO is enabled in the running application.
+                "normalized_created": report.created,
                 "unusable": report.unusable,
                 "repeats": report.repeats,
             },

@@ -11,7 +11,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["local", "test", "production"]
@@ -66,6 +66,21 @@ class Settings(BaseSettings):
     #: Optional. Raises the GitHub quota from 60 to 5000 requests per hour;
     #: the collector works without it, just with a longer poll interval.
     github_token: SecretStr | None = None
+
+    # -- Continuous pipeline -----------------------------------------
+    scheduler_enabled: bool = True
+    #: How often an idle scheduler looks for newly due sources. Source rows
+    #: still own their actual polling interval; this is only the wake-up tick.
+    scheduler_tick_seconds: float = Field(default=10.0, ge=1, le=300)
+    #: Sources are claimed in a short database transaction before any network
+    #: I/O, so multiple API replicas cannot poll the same source concurrently.
+    scheduler_claim_limit: int = Field(default=8, ge=1, le=100)
+    scheduler_source_concurrency: int = Field(default=4, ge=1, le=32)
+    scheduler_shutdown_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    #: Empty queues still need periodic maintenance so old stories can cool.
+    pipeline_processing_interval_seconds: float = Field(default=60.0, ge=10, le=900)
+    #: Prevent a backlog from monopolizing the API process in one cycle.
+    pipeline_max_batches_per_cycle: int = Field(default=4, ge=1, le=20)
 
     # -- Deduplication -------------------------------------------------
     #: Two headlines this far apart are not the same news, however alike they
@@ -139,6 +154,11 @@ class Settings(BaseSettings):
     # Logs every statement with its bound parameters. Never enable in
     # production: collected items contain author handles and post content.
     db_echo: bool = False
+
+    @field_validator("github_token", mode="before")
+    @classmethod
+    def _blank_optional_secret_is_absent(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def _reject_debug_in_production(self) -> Settings:

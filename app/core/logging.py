@@ -66,3 +66,9 @@ def configure_logging(settings: Settings) -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+
+    # httpx's INFO access line includes the complete outbound URL, including
+    # query parameters from operator-configured feeds. Collector logs carry
+    # source and host context without copying those values.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)

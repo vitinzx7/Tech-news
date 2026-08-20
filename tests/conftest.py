@@ -53,6 +53,7 @@ def _test_settings() -> Settings:
         debug=True,
         log_json=False,
         log_level="WARNING",
+        scheduler_enabled=False,
         postgres_host=os.getenv("TEST_POSTGRES_HOST", os.getenv("POSTGRES_HOST", "localhost")),
         postgres_port=int(os.getenv("TEST_POSTGRES_PORT", os.getenv("POSTGRES_PORT", "5433"))),
         postgres_db=os.getenv("TEST_POSTGRES_DB", f"{default_db}_test"),
@@ -190,6 +191,7 @@ def collector_settings() -> Settings:
     return Settings(
         _env_file=None,
         environment="test",
+        debug=False,
         postgres_password=SecretStr("unused-by-these-tests"),
         http_allow_private_hosts=True,
         http_max_response_bytes=8192,

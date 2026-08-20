@@ -8,6 +8,7 @@ request is answered by ``httpx.MockTransport``.
 from __future__ import annotations
 
 import json
+import logging
 import pathlib
 from datetime import UTC, datetime
 from typing import Any
@@ -602,6 +603,28 @@ async def test_an_unexpected_crash_is_also_contained(collector_settings: Setting
 
     assert not result.succeeded
     assert "ZeroDivisionError" in (result.error or "")
+
+
+async def test_retry_logs_do_not_copy_configured_url_queries(
+    collector_settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = make_source(
+        "private-query",
+        collector="rss",
+        config={"url": "https://feeds.example.test/news?token=must-not-appear"},
+    )
+    caplog.set_level(logging.INFO)
+    async with mock_client(
+        collector_settings, routed({}, default_status=503)
+    ) as client:
+        await run_collector(
+            RssCollector(source, client, collector_settings), deadline_seconds=5
+        )
+
+    app_messages = "\n".join(
+        record.getMessage() for record in caplog.records if record.name.startswith("app.")
+    )
+    assert "must-not-appear" not in app_messages
 
 
 async def test_a_successful_run_reports_its_duration(collector_settings: Settings) -> None:

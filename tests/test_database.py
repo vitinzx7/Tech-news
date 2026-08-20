@@ -62,6 +62,7 @@ async def test_lifespan_creates_and_disposes_the_pool(settings: Settings) -> Non
     async with app.router.lifespan_context(app):
         database = app.state.db
         assert isinstance(database, Database)
+        assert app.state.scheduler is None
         pool_during = database.engine.pool
 
         transport = ASGITransport(app=app)

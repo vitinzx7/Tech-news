@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
 from app.core.config import Settings
-from app.core.http import HttpError, PermanentHttpError, SafeHttpClient
+from app.core.http import HttpError, PermanentHttpError, RateLimitedError, SafeHttpClient
 from app.core.retry import with_retries
 from app.domain.limits import is_http_url
 from app.domain.models import RawItem, Source
@@ -52,6 +52,8 @@ class CollectionResult:
     source_slug: str
     items: list[RawItem] = field(default_factory=list)
     error: str | None = None
+    error_type: str | None = None
+    retry_after_seconds: float | None = None
     duration_seconds: float = 0.0
 
     @property
@@ -149,7 +151,10 @@ class Collector(abc.ABC):
             attempts=self.settings.collector_retry_attempts,
             base_delay=self.settings.collector_retry_base_delay,
             max_delay=self.settings.collector_retry_max_delay,
-            description=f"{self.name}:{url}",
+            # Configured feed URLs may carry query values. The transport's
+            # own failures already report the host, so never copy the full
+            # target into durable retry logs.
+            description=f"{self.name}:{self.source.slug}",
         )
 
     async def collect_targets(
@@ -281,11 +286,32 @@ async def run_collector(
         return _failure(
             slug, context, "TimeoutError", f"exceeded {deadline_seconds}s", started
         )
+    except RateLimitedError as exc:
+        return _failure(
+            slug,
+            context,
+            type(exc).__name__,
+            str(exc),
+            started,
+            retry_after_seconds=exc.retry_after,
+        )
     except HttpError as exc:
         return _failure(slug, context, type(exc).__name__, str(exc), started)
-    except Exception as exc:
-        logger.exception("collector_crashed", extra=context)
-        return _failure(slug, context, type(exc).__name__, str(exc), started, logged=True)
+    except Exception as exc:  # noqa: BLE001 - collector isolation boundary
+        # Parser exceptions can echo hostile input. Keep the type for diagnosis
+        # without copying remote payload fragments into long-lived logs.
+        logger.error(
+            "collector_crashed",
+            extra=context | {"error_type": type(exc).__name__},
+        )
+        return _failure(
+            slug,
+            context,
+            type(exc).__name__,
+            "unexpected collector failure",
+            started,
+            logged=True,
+        )
 
     elapsed = time.monotonic() - started
     logger.info(
@@ -303,6 +329,7 @@ def _failure(
     started: float,
     *,
     logged: bool = False,
+    retry_after_seconds: float | None = None,
 ) -> CollectionResult:
     elapsed = time.monotonic() - started
     if not logged:
@@ -315,4 +342,10 @@ def _failure(
                 "duration_seconds": round(elapsed, 3),
             },
         )
-    return CollectionResult(slug, error=f"{error_type}: {message}", duration_seconds=elapsed)
+    return CollectionResult(
+        slug,
+        error=f"{error_type}: {message}",
+        error_type=error_type,
+        retry_after_seconds=retry_after_seconds,
+        duration_seconds=elapsed,
+    )
