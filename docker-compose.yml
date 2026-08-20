@@ -1,0 +1,84 @@
+# Shared application environment. Declared once and anchored into both the
+# migration job and the API, rather than pulling in `.env` wholesale: the
+# superuser password must never land in the API container's environment.
+x-app-env: &app-env
+  ENVIRONMENT: ${ENVIRONMENT:-local}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_JSON: ${LOG_JSON:-true}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: ${POSTGRES_USER:-techsignals}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
+  POSTGRES_DB: ${POSTGRES_DB:-techsignals}
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # This is the cluster superuser, used only to bootstrap the app role.
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD must be set (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-techsignals}
+      APP_DB_USER: ${POSTGRES_USER:-techsignals}
+      APP_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
+      CREATE_TEST_DATABASE: ${CREATE_TEST_DATABASE:-true}
+    # Bound to loopback only: the database must not be reachable from the
+    # local network just because it is convenient during development.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d ${POSTGRES_DB:-techsignals}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # One-shot job. Keeping migrations out of the API entrypoint means two API
+  # replicas cannot run `alembic upgrade head` against each other.
+  migrate:
+    build:
+      context: .
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *app-env
+    restart: "no"
+    <<: *hardening
+
+  api:
+    build:
+      context: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment: *app-env
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    # A parsing bug on a hostile payload should exhaust one container, not the host.
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    <<: *hardening
+
+volumes:
+  postgres_data:

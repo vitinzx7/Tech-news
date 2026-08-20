@@ -1,0 +1,55 @@
+"""Application entrypoint.
+
+``create_app`` is a factory and the module has no import-time side effects:
+importing it must not configure logging or open a connection pool, otherwise
+tests and tooling inherit whatever the first import happened to set up.
+Uvicorn is pointed at the factory with ``--factory``.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app import __version__
+from app.api.routes import health
+from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging
+from app.database.session import Database
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Own the lifetime of every long-lived resource (currently the DB pool)."""
+    settings: Settings = app.state.settings
+    configure_logging(settings)
+    app.state.db = Database(settings)
+    logger.info(
+        "application_started",
+        extra={"environment": settings.environment, "version": __version__},
+    )
+    try:
+        yield
+    finally:
+        await app.state.db.dispose()
+        logger.info("application_stopped")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        summary="What is happening, and what is starting to trend, in technology.",
+        lifespan=lifespan,
+        debug=settings.debug,
+    )
+    app.state.settings = settings
+    app.include_router(health.router)
+    return app
