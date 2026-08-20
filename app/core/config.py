@@ -116,6 +116,14 @@ class Settings(BaseSettings):
     trend_active_window_hours: float = Field(default=168.0, gt=0, le=2160)
     trend_recency_half_life_hours: float = Field(default=18.0, gt=0, le=168)
 
+    # -- Public API and SSE -------------------------------------------
+    api_default_limit: int = Field(default=20, ge=1, le=100)
+    api_max_limit: int = Field(default=100, ge=1, le=200)
+    api_story_items_limit: int = Field(default=100, ge=1, le=500)
+    sse_max_subscribers: int = Field(default=100, ge=1, le=10_000)
+    sse_queue_size: int = Field(default=100, ge=1, le=1000)
+    sse_heartbeat_seconds: float = Field(default=15.0, ge=1, le=60)
+
     # -- Database ------------------------------------------------------
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, ge=1, le=65535)
@@ -141,6 +149,10 @@ class Settings(BaseSettings):
         """
         if self.environment == "production" and self.debug:
             raise ValueError("DEBUG must be false when ENVIRONMENT is 'production'")
+        if self.api_default_limit > self.api_max_limit:
+            raise ValueError("API_DEFAULT_LIMIT must not exceed API_MAX_LIMIT")
+        if self.sse_max_subscribers * self.sse_queue_size > 200_000:
+            raise ValueError("SSE_MAX_SUBSCRIBERS * SSE_QUEUE_SIZE must not exceed 200000")
         return self
 
     @property

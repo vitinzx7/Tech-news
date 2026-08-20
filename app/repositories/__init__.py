@@ -7,5 +7,6 @@ to the table it touches.
 
 from app.repositories.normalized_items import NormalizedItemRepository
 from app.repositories.raw_items import RawItemRepository
+from app.repositories.stories import StoryRepository
 
-__all__ = ["NormalizedItemRepository", "RawItemRepository"]
+__all__ = ["NormalizedItemRepository", "RawItemRepository", "StoryRepository"]

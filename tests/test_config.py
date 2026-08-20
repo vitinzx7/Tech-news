@@ -87,6 +87,16 @@ def test_port_out_of_range_is_rejected() -> None:
         _settings(postgres_port=70000)
 
 
+def test_api_default_limit_cannot_exceed_its_maximum() -> None:
+    with pytest.raises(ValidationError, match="API_DEFAULT_LIMIT"):
+        _settings(api_default_limit=50, api_max_limit=20)
+
+
+def test_sse_total_buffer_capacity_is_bounded() -> None:
+    with pytest.raises(ValidationError, match="SSE_MAX_SUBSCRIBERS"):
+        _settings(sse_max_subscribers=1000, sse_queue_size=1000)
+
+
 def test_get_settings_is_cached() -> None:
     get_settings.cache_clear()
     try:

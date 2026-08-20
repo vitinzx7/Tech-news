@@ -15,8 +15,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import __version__
-from app.api.routes import health
+from app.api.routes import health, signals
 from app.core.config import Settings, get_settings
+from app.core.events import EventBroker
 from app.core.logging import configure_logging
 from app.database.session import Database
 
@@ -51,5 +52,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         debug=settings.debug,
     )
     app.state.settings = settings
+    app.state.events = EventBroker(
+        max_subscribers=settings.sse_max_subscribers,
+        queue_size=settings.sse_queue_size,
+    )
     app.include_router(health.router)
+    app.include_router(signals.router)
     return app
