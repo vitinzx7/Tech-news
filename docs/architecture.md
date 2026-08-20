@@ -240,4 +240,5 @@ deployment responsibilities. Detailed findings and verification are in
 - Clustering uses sequential per-item SQL to preserve incremental semantics.
 - SSE and metrics do not aggregate across workers.
 - Source administration occurs in the database, not through a public endpoint.
-- No data retention policy or custom web frontend is implemented.
+- No data retention policy is implemented. The small same-origin web interface is
+  read-only and deliberately reuses the public REST and SSE contracts.

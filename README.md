@@ -1,4 +1,4 @@
-# Tech Signals API
+# Tech Signals
 
 Tech Signals is a read-only API that continuously monitors technology sources,
 groups independent reports of the same event into Stories, and ranks what is
@@ -15,12 +15,13 @@ The MVP runs without paid APIs, language models or external message brokers.
 - Continuous collection, normalization, deduplication, clustering, topic
   classification and trend calculation.
 - REST API, Server-Sent Events (SSE), JSON metrics and structured logs.
-- 427 automated tests passing against PostgreSQL at the end of the implementation.
+- 429 automated tests passing against PostgreSQL in the current checkout.
 - Docker Compose stack with a separate migration job and an unprivileged API role.
 
-This repository does not include a custom frontend. The interactive API web
-interface is available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-while the local stack is running.
+The application includes a same-origin web interface at
+[http://127.0.0.1:8000/](http://127.0.0.1:8000/) to read recent stories, trend
+rankings, topic filters and grouped source links. The interactive API interface
+remains available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
 ## Architecture
 
@@ -90,6 +91,7 @@ curl --fail http://127.0.0.1:8000/metrics
 
 Useful local interfaces:
 
+- News interface: <http://127.0.0.1:8000/>
 - Swagger UI: <http://127.0.0.1:8000/docs>
 - OpenAPI document: <http://127.0.0.1:8000/openapi.json>
 - Live SSE stream: <http://127.0.0.1:8000/v1/stream>
@@ -226,8 +228,9 @@ must not be public. See [Security audit](docs/security-audit.md).
   corpus growth requires it.
 - Clustering is sequential inside a bounded batch so each item sees earlier
   assignments.
-- There is no custom frontend, authentication system, source-management API or data
-  retention job in the MVP.
+- There is no authentication system, source-management API or data retention job in
+  the MVP. The included web interface is read-only and consumes the same public
+  endpoints documented below.
 
 ## Documentation
 

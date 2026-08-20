@@ -13,8 +13,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
-from app import __version__
+from app import __version__, web
 from app.api.routes import health, metrics, signals
 from app.core.config import Settings, get_settings
 from app.core.events import EventBroker
@@ -84,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         queue_size=settings.sse_queue_size,
     )
     app.state.metrics = MetricsRegistry(max_sources=settings.metrics_max_sources)
+    app.mount("/assets", StaticFiles(directory=web.STATIC_DIRECTORY), name="assets")
+    app.include_router(web.router)
     app.include_router(health.router)
     app.include_router(metrics.router)
     app.include_router(signals.router)

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta
+      name="description"
+      content="Noticias e sinais de tendencia em tecnologia, agrupados por assunto."
+    >
+    <title>Tech Signals</title>
+    <link rel="preload" as="image" href="/assets/signals-masthead.png">
+    <link rel="stylesheet" href="/assets/app.css">
+    <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script defer src="/assets/app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Tech Signals, inicio">
+        <span class="signal-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>Tech Signals</span>
+      </a>
+      <div class="header-actions">
+        <span id="stream-status" class="stream-status" role="status">Conectando</span>
+        <button id="refresh-button" class="icon-button" type="button" title="Atualizar noticias" aria-label="Atualizar noticias">
+          <span class="icon-fallback" data-icon-fallback aria-hidden="true">&#8635;</span>
+          <i data-lucide="refresh-cw" aria-hidden="true"></i>
+        </button>
+        <a class="docs-link" href="/docs">API</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="masthead" aria-labelledby="page-title">
+        <div class="masthead-content">
+          <p class="eyebrow">Monitoramento de tecnologia</p>
+          <h1 id="page-title">O que esta mudando agora.</h1>
+          <p>Noticias independentes, agrupadas por assunto e ordenadas pelo sinal que deixam no ecossistema.</p>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="Filtros de noticias">
+        <div class="controls-inner">
+          <form id="search-form" class="search-form" role="search">
+            <label class="sr-only" for="search-input">Buscar nas noticias</label>
+            <i data-lucide="search" aria-hidden="true"></i>
+            <input id="search-input" name="q" type="search" minlength="2" maxlength="100" placeholder="Buscar nas noticias" autocomplete="off">
+            <button class="search-button" type="submit" title="Buscar" aria-label="Buscar">
+              <span class="icon-fallback" data-icon-fallback aria-hidden="true">&#8594;</span>
+              <i data-lucide="arrow-right" aria-hidden="true"></i>
+            </button>
+          </form>
+
+          <div class="control-row">
+            <div class="mode-switch" role="group" aria-label="Ordenar noticias">
+              <button class="mode-button is-active" type="button" data-mode="recent" aria-pressed="true">Recentes</button>
+              <button class="mode-button" type="button" data-mode="trend" aria-pressed="false">Em alta</button>
+              <button class="mode-button" type="button" data-mode="rising" aria-pressed="false">Crescendo</button>
+            </div>
+            <label class="topic-select-wrap" for="topic-select">
+              <span class="sr-only">Filtrar por tema</span>
+              <select id="topic-select" name="topic">
+                <option value="">Todos os temas</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="news-section" aria-labelledby="results-title">
+        <div class="section-heading">
+          <div>
+            <p id="result-kicker" class="eyebrow">Fluxo de noticias</p>
+            <h2 id="results-title">Noticias recentes</h2>
+          </div>
+          <p id="results-count" class="results-count" aria-live="polite"></p>
+        </div>
+
+        <div id="news-grid" class="news-grid" aria-live="polite" aria-busy="true"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <i data-lucide="search-x" aria-hidden="true"></i>
+          <p>Nenhuma noticia encontrada.</p>
+        </div>
+        <div id="error-state" class="error-state" hidden>
+          <p>As noticias nao puderam ser carregadas.</p>
+          <button id="retry-button" class="text-button" type="button">Tentar novamente</button>
+        </div>
+        <div class="load-more-wrap">
+          <button id="load-more-button" class="text-button" type="button" hidden>Carregar mais</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="story-dialog" class="story-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-topbar">
+        <p id="dialog-kicker" class="eyebrow">Noticia agrupada</p>
+        <button id="close-dialog" class="icon-button" type="button" title="Fechar noticia" aria-label="Fechar noticia">
+          <span class="icon-fallback" data-icon-fallback aria-hidden="true">&#215;</span>
+          <i data-lucide="x" aria-hidden="true"></i>
+        </button>
+      </div>
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-summary" class="dialog-summary" hidden></p>
+      <div id="dialog-metadata" class="dialog-metadata"></div>
+      <div class="dialog-divider"></div>
+      <div id="related-items" class="related-items"></div>
+    </dialog>
+  </body>
+</html>
