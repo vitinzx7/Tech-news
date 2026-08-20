@@ -110,6 +110,8 @@ def test_scheduler_work_is_bounded() -> None:
         _settings(scheduler_source_concurrency=33)
     with pytest.raises(ValidationError):
         _settings(pipeline_max_batches_per_cycle=21)
+    with pytest.raises(ValidationError):
+        _settings(metrics_max_sources=5001)
 
 
 def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:

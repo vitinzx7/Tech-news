@@ -79,6 +79,9 @@ and an external source preventing the rest of the pipeline from progressing.
 - There is no in-process per-IP request limiter. Internet deployment must put the
   API behind a reverse proxy or platform with TLS, connection limits and request
   rate limits. Do not trust arbitrary forwarded headers.
+- `/metrics` exposes only bounded counters, source slugs and exception type names,
+  but it is intentionally unauthenticated in this read-only MVP. Restrict that path
+  at the reverse proxy when operational state should not be public.
 - SSE is process-local and has no replay log. With multiple replicas, sticky routing
   or an external event layer would be needed for complete delivery; this is an
   availability limitation, not an authorization boundary.

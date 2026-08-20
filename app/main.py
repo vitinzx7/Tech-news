@@ -15,12 +15,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import __version__
-from app.api.routes import health, signals
+from app.api.routes import health, metrics, signals
 from app.core.config import Settings, get_settings
 from app.core.events import EventBroker
 from app.core.http import SafeHttpClient
 from app.core.logging import configure_logging
 from app.database.session import Database
+from app.services.metrics import MetricsRegistry
 from app.services.pipeline import ContinuousPipeline
 from app.services.scheduler import PipelineScheduler
 
@@ -45,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 settings,
                 app.state.events,
             )
-            scheduler = PipelineScheduler(pipeline, settings)
+            scheduler = PipelineScheduler(pipeline, settings, app.state.metrics)
             app.state.pipeline = pipeline
             app.state.scheduler = scheduler
             scheduler.start()
@@ -82,6 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_subscribers=settings.sse_max_subscribers,
         queue_size=settings.sse_queue_size,
     )
+    app.state.metrics = MetricsRegistry(max_sources=settings.metrics_max_sources)
     app.include_router(health.router)
+    app.include_router(metrics.router)
     app.include_router(signals.router)
     return app

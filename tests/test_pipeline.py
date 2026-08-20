@@ -21,6 +21,7 @@ from app.core.http import RateLimitedError, SafeHttpClient
 from app.database.session import Database
 from app.domain.models import NormalizedItem, RawItem, Source, Story
 from app.repositories import SourceRepository
+from app.services.metrics import MetricsRegistry
 from app.services.pipeline import ContinuousPipeline, PipelineReport
 from app.services.scheduler import PipelineScheduler
 from tests.factories import NOW, make_raw_item, make_source
@@ -174,6 +175,13 @@ async def test_pipeline_connects_collection_to_committed_story_and_events(
         assert report.normalization.created == 2
         assert (report.clustering.stories_created, report.clustering.stories_updated) == (1, 1)
         assert report.stage_errors == []
+        assert set(report.stage_durations_seconds) == {
+            "collection",
+            "normalization",
+            "clustering",
+            "trends",
+        }
+        assert report.duration_seconds > 0
         first_event = subscription.queue.get_nowait()
         assert first_event.type == "story.created"
         assert first_event.story_id == report.clustering.created_story_ids[0]
@@ -359,7 +367,8 @@ class RecordingRunner:
 
 async def test_scheduler_stops_without_starting_another_cycle(settings: Settings) -> None:
     runner = RecordingRunner()
-    scheduler = PipelineScheduler(runner, settings)
+    metrics = MetricsRegistry(max_sources=2)
+    scheduler = PipelineScheduler(runner, settings, metrics)
 
     scheduler.start()
     await asyncio.wait_for(runner.entered.wait(), timeout=1)
@@ -367,6 +376,7 @@ async def test_scheduler_stops_without_starting_another_cycle(settings: Settings
 
     assert scheduler.running is False
     assert runner.calls == 1
+    assert metrics.snapshot()["cycles"]["total"] == 1
 
 
 async def test_scheduler_cancels_a_stuck_cycle_after_shutdown_budget(
@@ -382,6 +392,27 @@ async def test_scheduler_cancels_a_stuck_cycle_after_shutdown_budget(
 
     assert runner.cancelled.is_set()
     assert scheduler.running is False
+
+
+async def test_scheduler_records_an_uncaught_cycle_failure(settings: Settings) -> None:
+    entered = asyncio.Event()
+
+    class FailingRunner:
+        async def run_cycle(self) -> PipelineReport:
+            entered.set()
+            raise RuntimeError("must not leave the scheduler")
+
+    metrics = MetricsRegistry(max_sources=2)
+    scheduler = PipelineScheduler(FailingRunner(), settings, metrics)
+
+    scheduler.start()
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    await scheduler.stop()
+
+    cycles = metrics.snapshot()["cycles"]
+    assert cycles["total"] == 1
+    assert cycles["with_errors_total"] == 1
+    assert cycles["last_error_type"] == "RuntimeError"
 
 
 async def test_lifespan_owns_scheduler_and_outbound_client(
@@ -408,7 +439,7 @@ async def test_lifespan_owns_scheduler_and_outbound_client(
             events.append("pipeline.created")
 
     class FakeScheduler:
-        def __init__(self, _pipeline: Any, _settings: Settings) -> None:
+        def __init__(self, _pipeline: Any, _settings: Settings, _metrics: Any) -> None:
             events.append("scheduler.created")
 
         def start(self) -> None:

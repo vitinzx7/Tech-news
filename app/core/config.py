@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     #: Prevent a backlog from monopolizing the API process in one cycle.
     pipeline_max_batches_per_cycle: int = Field(default=4, ge=1, le=20)
 
+    # -- Process-local metrics ---------------------------------------
+    #: Cardinality guard for per-source metrics. Aggregate counters continue
+    #: even when operator-created source churn reaches this ceiling.
+    metrics_max_sources: int = Field(default=200, ge=1, le=5000)
+
     # -- Deduplication -------------------------------------------------
     #: Two headlines this far apart are not the same news, however alike they
     #: read. It also bounds the candidate query, which is what keeps
