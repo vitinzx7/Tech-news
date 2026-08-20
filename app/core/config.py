@@ -110,6 +110,12 @@ class Settings(BaseSettings):
     clustering_similarity_threshold: float = Field(default=0.62, ge=0, le=1)
     clustering_same_source_threshold: float = Field(default=0.86, ge=0, le=1)
 
+    # -- Trend engine -------------------------------------------------
+    trend_snapshot_interval_seconds: int = Field(default=300, ge=60, le=3600)
+    trend_max_stories_per_run: int = Field(default=1000, ge=1, le=10_000)
+    trend_active_window_hours: float = Field(default=168.0, gt=0, le=2160)
+    trend_recency_half_life_hours: float = Field(default=18.0, gt=0, le=168)
+
     # -- Database ------------------------------------------------------
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, ge=1, le=65535)
