@@ -99,6 +99,17 @@ class Settings(BaseSettings):
     #: and belongs to the block that groups items, not to the scorer.
     dedup_similarity_threshold: float = Field(default=0.62, ge=0, le=1)
 
+    # -- Story clustering ---------------------------------------------
+    #: Stories are live events, not permanent bags of similar headlines.
+    #: This window both expresses that rule and bounds the candidate query.
+    clustering_window_hours: float = Field(default=72.0, gt=0, le=720)
+    clustering_batch_limit: int = Field(default=500, ge=1, le=1500)
+    clustering_max_candidates: int = Field(default=80, ge=1, le=500)
+    #: Independent sources are stronger evidence than one publisher using
+    #: the same house style repeatedly.
+    clustering_similarity_threshold: float = Field(default=0.62, ge=0, le=1)
+    clustering_same_source_threshold: float = Field(default=0.86, ge=0, le=1)
+
     # -- Database ------------------------------------------------------
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, ge=1, le=65535)

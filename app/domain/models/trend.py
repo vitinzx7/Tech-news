@@ -6,7 +6,15 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    Integer,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -50,7 +58,7 @@ class TrendSnapshot(UUIDPrimaryKeyMixin, Base):
     rising_score: Mapped[float] = mapped_column(Float, nullable=False)
     sources_count: Mapped[int] = mapped_column(Integer, nullable=False)
     items_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    engagement: Mapped[int] = mapped_column(Integer, nullable=False)
+    engagement: Mapped[int] = mapped_column(BigInteger, nullable=False)
     calculated_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)
 
     story: Mapped[Story] = relationship(back_populates="snapshots", lazy="raise_on_sql")

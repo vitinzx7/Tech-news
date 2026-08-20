@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Float, Index, Integer, String, Text
+from sqlalchemy import BigInteger, CheckConstraint, Float, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.associationproxy import AssociationProxy, association_proxy
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
@@ -74,7 +74,9 @@ class Story(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     #: Sum of the normalized engagement of the member items.
-    engagement: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    engagement: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
 
     trend_score: Mapped[float] = mapped_column(
         Float, nullable=False, default=0.0, server_default="0"

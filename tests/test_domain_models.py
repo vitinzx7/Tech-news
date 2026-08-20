@@ -118,8 +118,8 @@ async def test_topics_are_attached_with_a_confidence(session: AsyncSession) -> N
     session.add_all(
         [
             story,
-            link_topic(story, make_topic("artificial-intelligence"), confidence=0.9),
-            link_topic(story, make_topic("open-source"), confidence=0.3),
+            link_topic(story, make_topic("test-artificial-intelligence"), confidence=0.9),
+            link_topic(story, make_topic("test-open-source"), confidence=0.3),
         ]
     )
     await session.commit()
@@ -132,13 +132,13 @@ async def test_topics_are_attached_with_a_confidence(session: AsyncSession) -> N
     )
     links = {link.topic.slug: link.confidence for link in result.scalars()}
 
-    assert links == {"artificial-intelligence": 0.9, "open-source": 0.3}
+    assert links == {"test-artificial-intelligence": 0.9, "test-open-source": 0.3}
 
 
 async def test_topics_appended_through_the_proxy_are_persisted(session: AsyncSession) -> None:
     """The convenience path must write real association rows, not drop them."""
     story = make_story()
-    story.topics.append(make_topic("cloud"))
+    story.topics.append(make_topic("test-cloud"))
     session.add(story)
     await session.commit()
 
@@ -229,7 +229,7 @@ async def test_source_weight_must_be_positive(session: AsyncSession) -> None:
 
 async def test_topic_confidence_outside_zero_to_one_is_rejected(session: AsyncSession) -> None:
     story = make_story()
-    session.add_all([story, link_topic(story, make_topic("linux"), confidence=1.5)])
+    session.add_all([story, link_topic(story, make_topic("test-linux"), confidence=1.5)])
 
     with pytest.raises(IntegrityError, match="ck_story_topics_confidence_range"):
         await session.commit()
