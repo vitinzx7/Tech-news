@@ -14,3 +14,6 @@ build/
 htmlcov/
 .idea/
 .vscode/
+
+# Editor local history
+.lh/

@@ -20,6 +20,12 @@ import re
 from html.parser import HTMLParser
 
 _WHITESPACE = re.compile(r"\s+")
+#: PostgreSQL cannot store NUL in a text column, and ``\s`` does not match it.
+#: One NUL in one feed entry aborts the multi-row INSERT the whole poll travels
+#: in, and the next poll refetches the same feed and fails identically -- a
+#: permanent denial of ingest for that source. The other C0 characters are
+#: stripped with it because they are never content and do corrupt log lines.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 #: Deliberately narrow: only a ``<`` followed by a letter, ``/`` or ``!``
 #: counts as a tag, so prose like "a < b" survives untouched.
 _TAG_LIKE = re.compile(r"<[a-zA-Z/!?][^>]*>?")
@@ -85,8 +91,8 @@ def strip_html(value: str | None) -> str | None:
 
 
 def collapse_whitespace(value: str) -> str:
-    """Turn any run of whitespace, including newlines, into a single space."""
-    return _WHITESPACE.sub(" ", value).strip()
+    """Turn any run of whitespace into a single space, dropping control bytes."""
+    return _WHITESPACE.sub(" ", _CONTROL.sub("", value)).strip()
 
 
 def first_line(value: str | None, limit: int) -> str | None:

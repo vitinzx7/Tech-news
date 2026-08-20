@@ -76,7 +76,10 @@ class Collector(abc.ABC):
     * ``published_at`` is an aware UTC datetime within a plausible range --
       use :func:`sanitize_published_at` or the parsers built on it;
     * ``raw_metadata`` holds a handful of explicitly chosen keys, never the
-      whole upstream payload, whose size no source bounds for us;
+      whole upstream payload, whose size no source bounds for us. Engagement
+      counters use the shared names ``likes``, ``comments``, ``shares`` and
+      ``score``, so normalization reads them without a per-source mapping;
+      anything else is source-specific detail;
     * rows reference their source by ``source_id``, never by assigning the
       ``Source`` object, so the result is not welded to whichever session
       loaded the source.

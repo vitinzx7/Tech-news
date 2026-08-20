@@ -88,7 +88,7 @@ async def test_hackernews_maps_a_story(collector_settings: Settings) -> None:
     assert item.published_at == datetime(2007, 4, 4, 19, 16, 40, tzinfo=UTC)
     assert item.raw_metadata == {
         "score": 111,
-        "descendants": 42,
+        "comments": 42,
         "hn_type": "story",
         "discussion_url": "https://news.ycombinator.com/item?id=8863",
     }

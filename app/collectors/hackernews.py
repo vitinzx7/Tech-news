@@ -124,7 +124,7 @@ class HackerNewsCollector(Collector):
             published_at=utc_from_epoch(story.get("time")),
             raw_metadata={
                 "score": non_negative_int(story.get("score")),
-                "descendants": non_negative_int(story.get("descendants")),
+                "comments": non_negative_int(story.get("descendants")),
                 "hn_type": story.get("type"),
                 "discussion_url": f"{ITEM_PAGE}{story_id}",
             },

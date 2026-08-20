@@ -7,6 +7,7 @@ readable without adding a dependency.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -46,12 +47,17 @@ def make_source(slug: str | None = None, **overrides: Any) -> Source:
 
 
 def make_raw_item(source: Source, external_id: str = "1", **overrides: Any) -> RawItem:
+    # Referenced by id, not by object, exactly as the collectors do: rows built
+    # this way are not tied to whichever session loaded the source.
     defaults: dict[str, Any] = {
-        "source": source,
+        "source_id": source.id,
         "external_id": external_id,
         "item_type": ItemType.ARTICLE,
-        "title": "Python 3.14 released",
-        "url": "https://example.test/python-314",
+        # Distinct per item by default: two rows with the same headline and
+        # URL from one source really are the same publication, and the
+        # pipeline is right to collapse them.
+        "title": f"Headline {external_id}",
+        "url": f"https://example.test/{external_id}",
         "author": "someone",
         "published_at": NOW,
         "raw_metadata": {"points": 120},
@@ -60,15 +66,18 @@ def make_raw_item(source: Source, external_id: str = "1", **overrides: Any) -> R
 
 
 def make_normalized_item(raw_item: RawItem, **overrides: Any) -> NormalizedItem:
+    # Distinct per item, like the raw factory: one source cannot publish the
+    # same canonical URL twice, and the database enforces it.
+    marker = raw_item.external_id
     defaults: dict[str, Any] = {
-        "raw_item": raw_item,
-        "source": raw_item.source,
+        "raw_item_id": raw_item.id,
+        "source_id": raw_item.source_id,
         "item_type": raw_item.item_type,
         "title": "Python 3.14 released",
         "title_fingerprint": "python 314 released",
         "title_tokens": ["python", "314", "released"],
-        "url": "https://example.test/python-314",
-        "url_hash": "a" * 64,
+        "url": f"https://example.test/python-314/{marker}",
+        "url_hash": hashlib.sha256(marker.encode()).hexdigest(),
         "domain": "example.test",
         "published_at": NOW,
         "score": 120,

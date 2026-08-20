@@ -30,12 +30,16 @@ MAX_TOKEN_LENGTH = 64
 #: SSRF attempt arrives on; neither can be made safe further downstream. The
 #: database repeats this as a CHECK constraint.
 HTTP_SCHEMES = ("http://", "https://")
-HTTP_URL_PATTERN = "^https?://"
+HTTP_URL_PATTERN = "^[hH][tT][tT][pP][sS]?://"
 
 
 def is_http_url(value: str | None) -> bool:
-    """True when a URL is one this system is willing to store."""
-    return value is not None and value.startswith(HTTP_SCHEMES)
+    """True when a URL is one this system is willing to store.
+
+    Case-insensitive: RFC 3986 schemes are, and rejecting ``HTTPS://...``
+    would silently throw away the strongest deduplication signal there is.
+    """
+    return value is not None and value.lower().startswith(HTTP_SCHEMES)
 
 
 def truncate(value: str | None, limit: int) -> str | None:

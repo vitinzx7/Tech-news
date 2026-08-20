@@ -129,8 +129,8 @@ class BlueskyCollector(Collector):
             published_at=parse_iso_timestamp(record.get("createdAt")),
             raw_metadata={
                 "likes": non_negative_int(post.get("likeCount")),
-                "reposts": non_negative_int(post.get("repostCount")),
-                "replies": non_negative_int(post.get("replyCount")),
+                "shares": non_negative_int(post.get("repostCount")),
+                "comments": non_negative_int(post.get("replyCount")),
                 "languages": _languages(record.get("langs")),
                 "post_url": post_url,
             },

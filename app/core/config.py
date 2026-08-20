@@ -67,6 +67,38 @@ class Settings(BaseSettings):
     #: the collector works without it, just with a longer poll interval.
     github_token: SecretStr | None = None
 
+    # -- Deduplication -------------------------------------------------
+    #: Two headlines this far apart are not the same news, however alike they
+    #: read. It also bounds the candidate query, which is what keeps
+    #: deduplication from getting slower as the archive grows.
+    dedup_window_hours: float = Field(default=48.0, gt=0, le=720)
+    #: Hard ceiling on one normalization batch. A multi-row INSERT costs one
+    #: bind parameter per column per row and the driver refuses past 32767,
+    #: so raising the batch size to drain a backlog faster would instead wedge
+    #: the queue: the failure happens before the rows are marked done, and the
+    #: next cycle retries the same doomed batch.
+    normalization_batch_limit: int = Field(default=500, ge=1, le=1500)
+    #: Ceiling on how many neighbours one item is compared against.
+    dedup_max_candidates: int = Field(default=120, ge=1, le=1000)
+    #: Above this, two items are treated as reports of the same happening.
+    #:
+    #: Calibrated twice. The labelled corpus in tests/test_deduplication.py
+    #: recalls all 12 true pairs at this value, with 4 of its 11 negatives
+    #: merged -- but every negative there is a deliberate near-miss, so that
+    #: is a floor, not an estimate. Scoring all in-window pairs of a real
+    #: 449-item corpus collected from the live sources gives 19 pairs at or
+    #: above it, roughly 11 of them genuine.
+    #:
+    #: The residual false positives have one shape: a *publisher series*.
+    #: Phoronix's "... For Linux 7.3" run, Kubernetes' "v1.36: ..." blog
+    #: series and LWN's "Security updates for <weekday>" all share a release
+    #: token plus house style while being different stories. Every one is
+    #: same-source; cross-source pairs at this threshold are almost all
+    #: correct. That asymmetry is a clustering policy question -- independent
+    #: corroboration is stronger evidence than one publisher's own series --
+    #: and belongs to the block that groups items, not to the scorer.
+    dedup_similarity_threshold: float = Field(default=0.62, ge=0, le=1)
+
     # -- Database ------------------------------------------------------
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, ge=1, le=65535)

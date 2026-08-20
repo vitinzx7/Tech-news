@@ -159,6 +159,18 @@ class NormalizedItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         # PostgreSQL runs when a source is deleted.
         Index("ix_normalized_items_source_id_published_at", "source_id", "published_at"),
         Index("ix_normalized_items_domain_published_at", "domain", "published_at"),
+        # One source cannot publish the same page twice. This is the guarantee
+        # that survives a bug in the application-level serialization of the
+        # normalization stage; identical *headlines* from one source stay a
+        # windowed application check, because a weekly column legitimately
+        # repeats its title.
+        Index(
+            "uq_normalized_items_source_id_url_hash",
+            "source_id",
+            "url_hash",
+            unique=True,
+            postgresql_where=text("url_hash IS NOT NULL"),
+        ),
     )
 
     raw_item_id: Mapped[uuid.UUID] = mapped_column(
