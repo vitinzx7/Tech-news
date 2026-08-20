@@ -1,0 +1,109 @@
+"""Small builders for domain objects used across the database tests.
+
+Deliberately plain functions instead of a factory library: they take the
+fields a test actually cares about and fill in the rest, which keeps each test
+readable without adding a dependency.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.domain.enums import ItemType, SourceKind, StoryStatus
+from app.domain.models import (
+    NormalizedItem,
+    RawItem,
+    Source,
+    Story,
+    StoryTopic,
+    Topic,
+    TrendSnapshot,
+)
+
+NOW = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+
+
+def make_source(slug: str = "hackernews", **overrides: Any) -> Source:
+    defaults: dict[str, Any] = {
+        "slug": slug,
+        "name": slug.title(),
+        "kind": SourceKind.SOCIAL,
+        "collector": "hackernews",
+        "config": {},
+        "weight": 1.0,
+        "enabled": True,
+        "poll_interval_seconds": 300,
+    }
+    return Source(**(defaults | overrides))
+
+
+def make_raw_item(source: Source, external_id: str = "1", **overrides: Any) -> RawItem:
+    defaults: dict[str, Any] = {
+        "source": source,
+        "external_id": external_id,
+        "item_type": ItemType.ARTICLE,
+        "title": "Python 3.14 released",
+        "url": "https://example.test/python-314",
+        "author": "someone",
+        "published_at": NOW,
+        "raw_metadata": {"points": 120},
+    }
+    return RawItem(**(defaults | overrides))
+
+
+def make_normalized_item(raw_item: RawItem, **overrides: Any) -> NormalizedItem:
+    defaults: dict[str, Any] = {
+        "raw_item": raw_item,
+        "source": raw_item.source,
+        "item_type": raw_item.item_type,
+        "title": "Python 3.14 released",
+        "title_fingerprint": "python 314 released",
+        "title_tokens": ["python", "314", "released"],
+        "url": "https://example.test/python-314",
+        "url_hash": "a" * 64,
+        "domain": "example.test",
+        "published_at": NOW,
+        "score": 120,
+        "comments": 40,
+    }
+    return NormalizedItem(**(defaults | overrides))
+
+
+def make_story(**overrides: Any) -> Story:
+    defaults: dict[str, Any] = {
+        "title": "Python 3.14 released",
+        "title_tokens": ["python", "314", "released"],
+        "first_seen_at": NOW,
+        "last_activity_at": NOW + timedelta(hours=2),
+        "items_count": 0,
+        "sources_count": 0,
+        "engagement": 0,
+        "trend_score": 50.0,
+        "rising_score": 10.0,
+        "status": StoryStatus.NEW,
+    }
+    return Story(**(defaults | overrides))
+
+
+def make_topic(slug: str = "programming", **overrides: Any) -> Topic:
+    defaults: dict[str, Any] = {"slug": slug, "name": slug.replace("-", " ").title()}
+    return Topic(**(defaults | overrides))
+
+
+def make_snapshot(story: Story, score: float = 50.0, **overrides: Any) -> TrendSnapshot:
+    defaults: dict[str, Any] = {
+        "story": story,
+        "score": score,
+        "rising_score": 0.0,
+        "sources_count": 1,
+        "items_count": 1,
+        "engagement": 100,
+        "calculated_at": NOW,
+    }
+    return TrendSnapshot(**(defaults | overrides))
+
+
+def link_topic(story: Story, topic: Topic, confidence: float = 1.0) -> StoryTopic:
+    """Attach a topic to a story with an explicit confidence."""
+    return StoryTopic(story=story, topic=topic, confidence=confidence)
