@@ -293,6 +293,18 @@ async def test_a_public_address_is_allowed_through_the_filter(
         assert await client.get_bytes(PUBLIC) == b"ok"
 
 
+async def test_an_empty_dns_answer_is_a_transient_failure(
+    collector_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_resolver(monkeypatch, [])
+
+    async with _guarded(
+        collector_settings, _always(httpx.Response(200, content=b"unreachable"))
+    ) as client:
+        with pytest.raises(TransientHttpError, match="no validated address"):
+            await client.get_bytes("http://empty-answer.test/x")
+
+
 # --------------------------------------------------------------------------
 # Credentials, pinning and deadlines
 # --------------------------------------------------------------------------

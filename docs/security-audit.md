@@ -2,11 +2,12 @@
 
 Date: 2026-08-20  
 Scope: public REST/SSE API, collectors, continuous scheduler, PostgreSQL access,
-container runtime, logging and externally supplied content through Block 8.
+container runtime, logging, dependencies and externally supplied content through
+Block 10.
 
-This is a source-level review of the complete MVP attack surface. Dependency
-advisory scanning and load/performance stress are intentionally reserved for
-Block 10, as required by the project plan.
+This combines a source-level review of the complete MVP attack surface with
+dependency advisory scanning, static security analysis and bounded local load
+testing. It is not a penetration test or a production capacity certification.
 
 ## Threat model
 
@@ -29,6 +30,13 @@ and an external source preventing the rest of the pipeline from progressing.
 | Medium | Parser exceptions and the HTTP client's INFO access line could copy hostile content or configured URL queries into logs. | Crash and persistence logs retain only source/stage/type; HTTP client access logs are suppressed and retry logs use source identity instead of target URLs. |
 | Medium | A backlog could monopolize the API process indefinitely. | Source concurrency, claims, collector deadlines, stage batch sizes and batches per cycle are all independently bounded. |
 | Low | A startup failure after allocating the database or HTTP client could skip cleanup. | Long-lived resource construction and shutdown now share one `try/finally` owner. |
+
+## Findings resolved in Block 10
+
+| Severity | Finding | Resolution |
+| --- | --- | --- |
+| Medium | `pip-audit` reported CVE-2025-71176 in the development-only pytest 8.4.2 installation. Predictable temporary directories could be attacked by another local user. | The development constraint now requires pytest 9.0.3 or newer; the validated environment uses 9.1.1 and a second advisory scan reports no known vulnerabilities. |
+| Low | An empty DNS answer reached an `assert`, producing an implementation error instead of a retryable network failure. Assertions also disappear under `python -O`. | Empty validated target sets now raise `TransientHttpError`, with a regression test. Other production assertions found by Bandit were replaced by explicit invariant checks. |
 
 ## Effective controls
 
@@ -74,6 +82,14 @@ and an external source preventing the rest of the pipeline from progressing.
 - SSE events are emitted only after the database transaction that created their
   state has committed.
 
+### Dependency and source scanning
+
+- `pip check` reports a consistent environment.
+- `pip-audit` reports no known vulnerabilities after the pytest update. The local
+  package itself is not published on PyPI and is therefore correctly skipped.
+- Bandit reports no low, medium or high findings in `app/` and `migrations/` after
+  triage. Non-cryptographic randomness remains limited to retry jitter.
+
 ## Residual risks and deployment requirements
 
 - There is no in-process per-IP request limiter. Internet deployment must put the
@@ -91,8 +107,13 @@ and an external source preventing the rest of the pipeline from progressing.
   escaped and should apply their own navigation/trust policy.
 - Source configuration is changed directly in the database. Database write access is
   therefore administrative access and must be restricted and audited.
-- Dependency vulnerability scanning, image scanning and measured denial-of-service
-  testing remain Block 10 work and are not claimed as completed here.
+- The Python dependency ranges and `python:3.12-slim` base tag are not a byte-for-byte
+  lock. Production CI should generate a reviewed lock, rebuild regularly and scan
+  the resulting OS image. Docker Scout was not available in this environment, so no
+  base-image CVE claim is made here.
+- The bounded local load run sent 240 requests at concurrency 12 with no failures.
+  That checks stability on this machine, not resistance to internet-scale denial of
+  service; reverse-proxy limits remain mandatory.
 
 ## Verification coverage
 
@@ -100,4 +121,6 @@ Automated tests cover SSRF/address policy, redirect credential stripping, body a
 time limits, hostile text bounds, deduplication races, scheduler source leases,
 source failure isolation, rate-limit delay policy, committed event publication,
 SSE queue limits, production debug rejection, non-superuser database access and
-graceful cancellation of a stuck cycle.
+graceful cancellation of a stuck cycle. The complete suite, migration drift check,
+Ruff and MyPy are rerun before the Block 10 commit. Measured query and load results
+are recorded in `docs/performance-audit.md`.

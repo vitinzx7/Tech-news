@@ -150,10 +150,16 @@ class NormalizedItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         # ...then by an exact match on the cleaned title, which is far cheaper
         # than comparing token sets.
         Index("ix_normalized_items_fingerprint_published", "title_fingerprint", "published_at"),
-        # ...and finally by shared significant words. The GIN index turns
-        # "find items sharing any of these tokens" into an index scan, which is
-        # what keeps deduplication away from comparing every pair in the table.
-        Index("ix_normalized_items_title_tokens", "title_tokens", postgresql_using="gin"),
+        # ...and finally by shared significant words inside the event window.
+        # btree_gin supplies the timestamp operator class, allowing one GIN
+        # scan to apply both predicates instead of combining archive-wide token
+        # hits with a separate timestamp index.
+        Index(
+            "ix_normalized_items_tokens_published_gin",
+            "title_tokens",
+            "published_at",
+            postgresql_using="gin",
+        ),
         Index("ix_normalized_items_story_id_published_at", "story_id", "published_at"),
         # Serves the public `source` filter *and* the foreign-key check that
         # PostgreSQL runs when a source is deleted.

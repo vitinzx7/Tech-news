@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.domain.models import NormalizedItem, RawItem
 from app.repositories import NormalizedItemRepository, RawItemRepository
-from app.services.deduplication import Signature, find_same_item, is_same_item
+from app.services.deduplication import SameItemLookup, Signature, find_same_items
 from app.services.normalization import normalize
 
 logger = logging.getLogger(__name__)
@@ -125,8 +125,7 @@ class IngestionService:
             return NormalizationReport()
 
         report = NormalizationReport(processed=len(pending))
-        normalized: list[NormalizedItem] = []
-        accepted: list[Signature] = []
+        prepared: list[tuple[NormalizedItem, Signature]] = []
         window = timedelta(hours=self._settings.dedup_window_hours)
 
         for raw_item in pending:
@@ -135,22 +134,24 @@ class IngestionService:
                 report.unusable += 1
                 continue
 
-            signature = Signature.of(candidate)
-            # The same source published this twice under different identifiers.
-            # Two *sources* reporting the same story is a different thing
-            # entirely, and is never collapsed here.
-            #
-            # Both halves are needed: the stored rows catch a repeat across
-            # polls, and the batch catches one within a single poll -- nothing
-            # has been inserted yet at this point, so the query cannot see it.
-            if any(is_same_item(signature, earlier, window=window) for earlier in accepted):
-                report.repeats += 1
-                continue
-            if await find_same_item(self._session, signature, self._settings) is not None:
+            prepared.append((candidate, Signature.of(candidate)))
+
+        existing = await find_same_items(
+            self._session,
+            [signature for _candidate, signature in prepared],
+            self._settings,
+        )
+        duplicates = SameItemLookup(Signature.of(item) for item in existing)
+        normalized: list[NormalizedItem] = []
+        for candidate, signature in prepared:
+            # Existing rows catch repeats across polls. Adding each accepted
+            # signature to the same lookup catches repeats within this batch,
+            # before any normalized row has been inserted.
+            if duplicates.contains(signature, window=window):
                 report.repeats += 1
                 continue
 
-            accepted.append(signature)
+            duplicates.add(signature)
             normalized.append(candidate)
 
         created = await self._normalized_items.store(normalized)

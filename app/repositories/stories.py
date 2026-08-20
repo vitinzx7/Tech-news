@@ -183,7 +183,8 @@ class StoryRepository:
         if sort in {"trend", "rising"}:
             score_column = Story.trend_score if sort == "trend" else Story.rising_score
             if cursor is not None:
-                assert isinstance(cursor, ScoreCursor)
+                if not isinstance(cursor, ScoreCursor):
+                    raise ValueError(f"{sort} ordering requires a score cursor")
                 query = query.where(
                     or_(
                         score_column < cursor.score,
@@ -193,7 +194,8 @@ class StoryRepository:
             return query.order_by(score_column.desc(), Story.id)
 
         if cursor is not None:
-            assert isinstance(cursor, TimeCursor)
+            if not isinstance(cursor, TimeCursor):
+                raise ValueError(f"{sort} ordering requires a time cursor")
             query = query.where(
                 or_(
                     Story.last_activity_at < cursor.at,

@@ -28,11 +28,12 @@ a time window, and capped. That turns "compare against everything" into
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -291,17 +292,11 @@ async def find_candidates(
 ) -> CandidateSet:
     """Fetch plausible neighbours by index, then score them.
 
-    The two exact branches carry the time window into the index condition.
-    The token branch cannot: a plain GIN index over ``title_tokens`` has no
-    time column, so it returns archive-wide matches that the window then
-    discards. The row limit keeps a single call bounded, but the work behind
-    it grows with the archive -- a composite ``btree_gin (title_tokens,
-    published_at)`` index is the fix, and is deferred to the performance pass
-    rather than guessed at now.
-
-    The limit also truncates by recency rather than by relevance, so a very
-    dense neighbourhood can clip the real match. ``truncated`` on the result
-    says when that happened.
+    PostgreSQL applies the time window through the composite GIN index. Before
+    the bounded result is cut, exact URL/title matches rank first, followed by
+    token overlap and then temporal distance. The full lexical scorer still
+    decides the final order in Python; this cheaper SQL ranking only prevents
+    a dense set of recent, weak matches from crowding out a relevant one.
     """
     window = timedelta(hours=settings.dedup_window_hours)
     since = signature.published_at - window
@@ -313,6 +308,27 @@ async def find_candidates(
     if not matches:
         return CandidateSet([])
 
+    exact_rank: ColumnElement[int] = literal(0)
+    if signature.url_hash is not None:
+        exact_rank = exact_rank + case(
+            (NormalizedItem.url_hash == signature.url_hash, 2), else_=0
+        )
+    if signature.title_fingerprint:
+        exact_rank = exact_rank + case(
+            (NormalizedItem.title_fingerprint == signature.title_fingerprint, 1),
+            else_=0,
+        )
+
+    overlap_rank: ColumnElement[int] = literal(0)
+    for token in sorted(signature.title_tokens):
+        overlap_rank = overlap_rank + case(
+            (NormalizedItem.title_tokens.contains([token]), 1), else_=0
+        )
+
+    temporal_distance = func.abs(
+        func.extract("epoch", NormalizedItem.published_at - signature.published_at)
+    )
+    row_limit = settings.dedup_max_candidates
     query = (
         select(NormalizedItem)
         .where(
@@ -320,50 +336,117 @@ async def find_candidates(
             NormalizedItem.published_at <= until,
             or_(*matches),
         )
-        .order_by(NormalizedItem.published_at.desc())
-        .limit(settings.dedup_max_candidates)
+        .order_by(
+            exact_rank.desc(),
+            overlap_rank.desc(),
+            temporal_distance.asc(),
+            NormalizedItem.published_at.desc(),
+            NormalizedItem.id,
+        )
+        .limit(row_limit + 1)
     )
     if exclude_id is not None:
         query = query.where(NormalizedItem.id != exclude_id)
 
     rows = list((await session.execute(query)).scalars())
+    truncated = len(rows) > row_limit
+    rows = rows[:row_limit]
     scored = [
         ScoredCandidate(item, similarity(signature, Signature.of(item), window=window))
         for item in rows
     ]
     scored.sort(key=lambda candidate: candidate.score, reverse=True)
-    return CandidateSet(scored, truncated=len(rows) >= settings.dedup_max_candidates)
+    return CandidateSet(scored, truncated=truncated)
 
 
-async def find_same_item(
-    session: AsyncSession, signature: Signature, settings: Settings
-) -> NormalizedItem | None:
-    """Find an existing row that is literally this publication, if any.
+async def find_same_items(
+    session: AsyncSession,
+    signatures: Sequence[Signature],
+    settings: Settings,
+) -> list[NormalizedItem]:
+    """Fetch exact duplicate candidates for a whole normalization batch.
 
-    Deliberately narrow, and deliberately scoped to one source: the same
+    The lookup is deliberately scoped to the candidate sources: the same
     article reported by Hacker News *and* by LWN is exactly what this system
     exists to notice and must never be collapsed. What this catches is one
     source publishing the same thing twice under different identifiers, which
     the ``(source_id, external_id)`` constraint cannot see.
 
-    Both branches are exact-equality lookups against an index, so this stays
-    cheap enough to run once per ingested item.
+    One bounded query replaces one query per item. Its broad min/max time range
+    can return false candidates when a batch spans several dates, so the
+    in-memory lookup below applies each signature's exact window again.
     """
-    if signature.source_id is None:
-        return None
-    matches = _exact_match_predicates(signature)
+    usable = [signature for signature in signatures if signature.source_id is not None]
+    if not usable:
+        return []
+
+    source_ids = sorted(
+        {signature.source_id for signature in usable if signature.source_id is not None},
+        key=str,
+    )
+    url_hashes = sorted(
+        {signature.url_hash for signature in usable if signature.url_hash is not None}
+    )
+    fingerprints = sorted(
+        {signature.title_fingerprint for signature in usable if signature.title_fingerprint}
+    )
+    matches: list[ColumnElement[bool]] = []
+    if url_hashes:
+        matches.append(NormalizedItem.url_hash.in_(url_hashes))
+    if fingerprints:
+        matches.append(NormalizedItem.title_fingerprint.in_(fingerprints))
     if not matches:
-        return None
+        return []
 
     window = timedelta(hours=settings.dedup_window_hours)
+    since = min(signature.published_at for signature in usable) - window
+    until = max(signature.published_at for signature in usable) + window
     query = (
         select(NormalizedItem)
         .where(
-            NormalizedItem.source_id == signature.source_id,
-            NormalizedItem.published_at >= signature.published_at - window,
-            NormalizedItem.published_at <= signature.published_at + window,
+            NormalizedItem.source_id.in_(source_ids),
+            NormalizedItem.published_at >= since,
+            NormalizedItem.published_at <= until,
             or_(*matches),
         )
-        .limit(1)
     )
-    return (await session.execute(query)).scalars().first()
+    return list((await session.execute(query)).scalars())
+
+
+class SameItemLookup:
+    """Index exact duplicate signals while preserving the publication window."""
+
+    def __init__(self, signatures: Iterable[Signature] = ()) -> None:
+        self._by_url: dict[tuple[uuid.UUID, str], list[Signature]] = {}
+        self._by_fingerprint: dict[tuple[uuid.UUID, str], list[Signature]] = {}
+        for signature in signatures:
+            self.add(signature)
+
+    def add(self, signature: Signature) -> None:
+        if signature.source_id is None:
+            return
+        if signature.url_hash is not None:
+            self._by_url.setdefault(
+                (signature.source_id, signature.url_hash), []
+            ).append(signature)
+        if signature.title_fingerprint:
+            self._by_fingerprint.setdefault(
+                (signature.source_id, signature.title_fingerprint), []
+            ).append(signature)
+
+    def contains(self, signature: Signature, *, window: timedelta) -> bool:
+        if signature.source_id is None:
+            return False
+
+        candidates: set[Signature] = set()
+        if signature.url_hash is not None:
+            candidates.update(
+                self._by_url.get((signature.source_id, signature.url_hash), ())
+            )
+        if signature.title_fingerprint:
+            candidates.update(
+                self._by_fingerprint.get(
+                    (signature.source_id, signature.title_fingerprint), ()
+                )
+            )
+        return any(is_same_item(signature, candidate, window=window) for candidate in candidates)

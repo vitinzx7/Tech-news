@@ -11,7 +11,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -304,6 +304,45 @@ async def test_the_same_headline_republished_within_the_window_is_one_item(
     assert (report.created, report.repeats) == (1, 1)
 
 
+async def test_normalization_batches_exact_duplicate_lookup(
+    service: IngestionService,
+    source: Source,
+    database: Database,
+) -> None:
+    await service.store(
+        [
+            make_raw_item(source, external_id=f"batch-{index}", url=None)
+            for index in range(40)
+        ]
+    )
+    statements: list[str] = []
+
+    def capture(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    event.listen(database.engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        report = await service.normalize_pending(limit=40)
+    finally:
+        event.remove(database.engine.sync_engine, "before_cursor_execute", capture)
+
+    duplicate_reads = [
+        statement
+        for statement in statements
+        if "FROM normalized_items" in statement
+        and "normalized_items.source_id" in statement
+    ]
+    assert report.created == 40
+    assert len(duplicate_reads) == 1
+
+
 # --------------------------------------------------------------------------
 # The pipeline as a whole
 # --------------------------------------------------------------------------
@@ -464,6 +503,44 @@ async def test_candidates_are_found_by_shared_words_and_ranked(
     assert set(titles) == {"OpenAI releases Nova", "Nova AI model released by OpenAI"}
     assert found.candidates == sorted(found.candidates, key=lambda c: -c.score)
     assert not found.truncated
+
+
+async def test_candidate_limit_prefers_relevance_before_recency(
+    service: IngestionService, session: AsyncSession, source: Source, settings: Settings
+) -> None:
+    await service.store(
+        [
+            make_raw_item(
+                source,
+                external_id="relevant",
+                title="Kubernetes 1.37 adds in-place pod resizing",
+                published_at=NOW - timedelta(hours=12),
+            ),
+            make_raw_item(
+                source,
+                external_id="recent-weak",
+                title="Kubernetes community update",
+                published_at=NOW,
+            ),
+        ]
+    )
+    await service.normalize_pending(limit=10)
+    tight = settings.model_copy(update={"dedup_max_candidates": 1})
+
+    found = await find_candidates(
+        session,
+        Signature(
+            fingerprint("Kubernetes 1.37 in-place pod resizing"),
+            frozenset(tokenize("Kubernetes 1.37 in-place pod resizing")),
+            NOW,
+        ),
+        tight,
+    )
+
+    assert [candidate.item.title for candidate in found.candidates] == [
+        "Kubernetes 1.37 adds in-place pod resizing"
+    ]
+    assert found.truncated
 
 
 async def test_candidates_outside_the_window_are_not_returned(

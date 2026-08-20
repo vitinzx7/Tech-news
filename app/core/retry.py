@@ -50,7 +50,9 @@ async def with_retries[T](
                 break
             # Full jitter, so sources that failed together do not retry
             # together. Not security-sensitive, so `random` is fine.
-            delay = random.uniform(0, min(base_delay * 2 ** (attempt - 1), max_delay))  # noqa: S311
+            delay = random.uniform(  # noqa: S311  # nosec B311
+                0, min(base_delay * 2 ** (attempt - 1), max_delay)
+            )
             logger.info(
                 "retrying_after_transient_failure",
                 extra={
@@ -62,5 +64,6 @@ async def with_retries[T](
             )
             await asyncio.sleep(delay)
 
-    assert last_error is not None
+    if last_error is None:
+        raise RuntimeError("retry loop ended without a result")
     raise last_error

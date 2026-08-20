@@ -258,7 +258,8 @@ class SafeHttpClient:
                 return await self._send(original, candidate, headers)
             except TransientHttpError as exc:
                 last_error = exc
-        assert last_error is not None  # candidates is never empty
+        if last_error is None:
+            raise TransientHttpError("no validated address was available")
         raise last_error
 
     async def _resolve(self, host: str) -> list[str]:

@@ -83,3 +83,24 @@ async def test_app_role_is_not_a_superuser(database: Database) -> None:
         is_superuser = result.scalar_one()
 
     assert is_superuser is False
+
+
+async def test_candidate_lookup_has_its_composite_gin_index(
+    database: Database, migrated_schema: None
+) -> None:
+    del migrated_schema
+    async with database.session() as session:
+        extension = await session.scalar(
+            text("SELECT extname FROM pg_extension WHERE extname = 'btree_gin'")
+        )
+        definition = await session.scalar(
+            text(
+                "SELECT indexdef FROM pg_indexes "
+                "WHERE tablename = 'normalized_items' "
+                "AND indexname = 'ix_normalized_items_tokens_published_gin'"
+            )
+        )
+
+    assert extension == "btree_gin"
+    assert definition is not None
+    assert "USING gin (title_tokens, published_at)" in definition
