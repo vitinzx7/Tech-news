@@ -37,6 +37,36 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     log_json: bool = True
 
+    # -- Outbound HTTP -------------------------------------------------
+    http_connect_timeout: float = Field(default=5.0, gt=0, le=60)
+    http_read_timeout: float = Field(default=15.0, gt=0, le=120)
+    #: Wall-clock budget for a whole fetch, redirects and streaming included.
+    #: The read timeout only bounds the gap between reads, so a server that
+    #: drips one byte per second passes it indefinitely.
+    http_total_timeout: float = Field(default=45.0, gt=0, le=600)
+    #: Ceiling on the *decompressed* body a collector will hold in memory.
+    http_max_response_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+    http_max_redirects: int = Field(default=3, ge=0, le=10)
+    http_max_connections: int = Field(default=16, ge=1, le=100)
+    http_user_agent: str = "tech-signals/0.1 (+https://github.com/tech-signals)"
+    #: Disables the SSRF address filter. Only ever true in tests, where the
+    #: mock transport never opens a socket anyway.
+    http_allow_private_hosts: bool = False
+
+    # -- Collectors ----------------------------------------------------
+    collector_retry_attempts: int = Field(default=3, ge=1, le=10)
+    collector_retry_base_delay: float = Field(default=0.5, gt=0, le=30)
+    collector_retry_max_delay: float = Field(default=30.0, gt=0, le=300)
+    #: How many item detail requests a single collector run may have open.
+    collector_max_concurrency: int = Field(default=8, ge=1, le=64)
+    #: Wall-clock budget for one source's whole run. Retries and per-item
+    #: fetches multiply, so without this a slow source can outlive its own
+    #: poll interval and starve the sources queued behind it.
+    collector_deadline_seconds: float = Field(default=120.0, gt=0, le=1800)
+    #: Optional. Raises the GitHub quota from 60 to 5000 requests per hour;
+    #: the collector works without it, just with a longer poll interval.
+    github_token: SecretStr | None = None
+
     # -- Database ------------------------------------------------------
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, ge=1, le=65535)

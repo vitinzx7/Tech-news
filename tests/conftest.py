@@ -10,19 +10,22 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies.database import get_database
 from app.core.config import Settings
+from app.core.http import SafeHttpClient
 from app.database.session import Database
 from app.main import create_app
 
@@ -173,3 +176,32 @@ async def session(database: Database, migrated_schema: None) -> AsyncIterator[As
             await async_session.close()
             await transaction.rollback()
 
+
+
+@pytest.fixture
+def collector_settings() -> Settings:
+    """Hermetic settings for collector and HTTP tests.
+
+    ``http_allow_private_hosts`` is on because the mock transport never opens
+    a socket: without it every test would pay a real DNS lookup for
+    ``hacker-news.firebaseio.com``. The address filter itself is tested
+    directly, with literal IPs, in ``test_http_client.py``.
+    """
+    return Settings(
+        _env_file=None,
+        environment="test",
+        postgres_password=SecretStr("unused-by-these-tests"),
+        http_allow_private_hosts=True,
+        http_max_response_bytes=8192,
+        collector_retry_attempts=2,
+        collector_retry_base_delay=0.001,
+        collector_retry_max_delay=0.002,
+        collector_max_concurrency=4,
+    )
+
+
+def mock_client(
+    settings: Settings, handler: Callable[[httpx.Request], httpx.Response]
+) -> SafeHttpClient:
+    """A :class:`SafeHttpClient` whose transport is a function, not a socket."""
+    return SafeHttpClient(settings, transport=httpx.MockTransport(handler))

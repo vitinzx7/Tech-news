@@ -34,6 +34,7 @@ from app.database.base import Base
 from app.database.types import enum_column
 from app.domain.enums import ItemType
 from app.domain.limits import (
+    HTTP_URL_PATTERN,
     MAX_AUTHOR_LENGTH,
     MAX_CONTENT_LENGTH,
     MAX_DOMAIN_LENGTH,
@@ -50,12 +51,6 @@ from app.domain.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 if TYPE_CHECKING:
     from app.domain.models.source import Source
     from app.domain.models.story import Story
-
-#: Only http(s) URLs are stored. ``javascript:`` would be an XSS payload for
-#: any client that renders the link, and ``file:``/``gopher:`` are the schemes
-#: an SSRF attempt arrives on; neither can be made safe further downstream.
-HTTP_URL_PATTERN = "^https?://"
-
 
 class RawItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One item exactly as a source delivered it."""

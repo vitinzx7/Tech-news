@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import event, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database.base import Base
 
 
 class UUIDPrimaryKeyMixin:
@@ -18,9 +21,20 @@ class UUIDPrimaryKeyMixin:
     targets (thousands of items per day) that cost is irrelevant; if ingestion
     ever grows by orders of magnitude, the migration path is UUIDv7, which
     restores time ordering without changing the column type.
+
+    The value is assigned at construction, not at flush (see the listener
+    below), so code can wire objects together by id without a round trip --
+    which is what lets a collector produce rows without a session.
     """
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+@event.listens_for(Base, "init", propagate=True)
+def _assign_identifier(target: object, _args: Any, kwargs: dict[str, Any]) -> None:
+    """Give every new row its identifier immediately."""
+    if isinstance(target, UUIDPrimaryKeyMixin) and kwargs.get("id") is None:
+        kwargs["id"] = uuid.uuid4()
 
 
 class TimestampMixin:

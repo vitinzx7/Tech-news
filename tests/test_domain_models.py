@@ -52,7 +52,7 @@ async def reload[ModelT: Base](session: AsyncSession, model: type[ModelT], pk: u
 
 
 async def test_source_round_trips_with_its_jsonb_config(session: AsyncSession) -> None:
-    source = make_source("lwn", kind=SourceKind.NEWS, collector="rss", config={"url": "https://l"})
+    source = make_source("t-lwn", kind=SourceKind.NEWS, collector="rss", config={"url": "https://l"})
     session.add(source)
     await session.commit()
 
@@ -65,7 +65,7 @@ async def test_source_round_trips_with_its_jsonb_config(session: AsyncSession) -
 
 async def test_enum_is_stored_as_its_value_not_its_name(session: AsyncSession) -> None:
     """The database must agree with the wire format the API returns."""
-    source = make_source("bluesky", kind=SourceKind.SOCIAL)
+    source = make_source("t-bluesky", kind=SourceKind.SOCIAL)
     session.add(source)
     await session.commit()
 
@@ -77,7 +77,7 @@ async def test_enum_is_stored_as_its_value_not_its_name(session: AsyncSession) -
 
 
 async def test_raw_item_links_to_its_source_and_normalized_form(session: AsyncSession) -> None:
-    source = make_source()
+    source = make_source("t-hackernews")
     raw = make_raw_item(source)
     session.add_all([source, raw, make_normalized_item(raw)])
     await session.commit()
@@ -90,7 +90,7 @@ async def test_raw_item_links_to_its_source_and_normalized_form(session: AsyncSe
     )
     stored = result.scalar_one()
 
-    assert stored.source.slug == "hackernews"
+    assert stored.source.slug == "t-hackernews"
     assert stored.normalized is not None
     assert stored.normalized.title_tokens == ["python", "314", "released"]
 
@@ -98,7 +98,7 @@ async def test_raw_item_links_to_its_source_and_normalized_form(session: AsyncSe
 async def test_story_aggregates_items_from_several_sources(session: AsyncSession) -> None:
     story = make_story()
     session.add(story)
-    for index, slug in enumerate(["hackernews", "lwn", "github"]):
+    for index, slug in enumerate(["t-hn", "t-lwn", "t-github"]):
         source = make_source(slug, kind=SourceKind.NEWS)
         raw = make_raw_item(source, external_id=str(index))
         session.add_all([source, raw, make_normalized_item(raw, story=story)])
@@ -168,7 +168,7 @@ async def test_the_same_external_id_cannot_be_ingested_twice(session: AsyncSessi
 async def test_the_same_external_id_is_allowed_for_a_different_source(
     session: AsyncSession,
 ) -> None:
-    hn, github = make_source("hackernews"), make_source("github", collector="github")
+    hn, github = make_source(), make_source(collector="github")
     session.add_all(
         [hn, github, make_raw_item(hn, external_id="42"), make_raw_item(github, external_id="42")]
     )
@@ -177,7 +177,7 @@ async def test_the_same_external_id_is_allowed_for_a_different_source(
 
 
 async def test_source_slug_is_unique(session: AsyncSession) -> None:
-    session.add_all([make_source("rss-lwn"), make_source("rss-lwn")])
+    session.add_all([make_source("t-duplicate"), make_source("t-duplicate")])
 
     with pytest.raises(IntegrityError, match="uq_sources_slug"):
         await session.commit()
@@ -562,7 +562,7 @@ async def test_unclustered_items_are_findable(session: AsyncSession) -> None:
 
 
 async def test_item_type_survives_the_round_trip(session: AsyncSession) -> None:
-    source = make_source("github", collector="github", kind=SourceKind.DEVELOPMENT)
+    source = make_source(collector="github", kind=SourceKind.DEVELOPMENT)
     raw = make_raw_item(source, item_type=ItemType.RELEASE)
     session.add_all([source, raw])
     await session.commit()

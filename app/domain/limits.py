@@ -25,8 +25,17 @@ MAX_DOMAIN_LENGTH = 253
 MAX_TITLE_TOKENS = 32
 MAX_TOKEN_LENGTH = 64
 
-#: Serialized size ceiling for the per-item metadata blob.
-MAX_RAW_METADATA_BYTES = 64 * 1024
+#: Only http(s) URLs are stored. ``javascript:`` is an XSS payload for any
+#: client that renders the link, and ``file:``/``gopher:`` are the schemes an
+#: SSRF attempt arrives on; neither can be made safe further downstream. The
+#: database repeats this as a CHECK constraint.
+HTTP_SCHEMES = ("http://", "https://")
+HTTP_URL_PATTERN = "^https?://"
+
+
+def is_http_url(value: str | None) -> bool:
+    """True when a URL is one this system is willing to store."""
+    return value is not None and value.startswith(HTTP_SCHEMES)
 
 
 def truncate(value: str | None, limit: int) -> str | None:

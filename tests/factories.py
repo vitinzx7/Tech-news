@@ -7,6 +7,7 @@ readable without adding a dependency.
 
 from __future__ import annotations
 
+import itertools
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,8 +24,14 @@ from app.domain.models import (
 
 NOW = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
 
+# The database the tests run against is migrated for real, and one of those
+# migrations seeds the default sources. A factory slug must therefore be
+# unique by construction, or a test would collide with production defaults.
+_slug_counter = itertools.count()
 
-def make_source(slug: str = "hackernews", **overrides: Any) -> Source:
+
+def make_source(slug: str | None = None, **overrides: Any) -> Source:
+    slug = slug or f"test-source-{next(_slug_counter)}"
     defaults: dict[str, Any] = {
         "slug": slug,
         "name": slug.title(),
